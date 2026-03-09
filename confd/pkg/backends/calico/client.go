@@ -1545,7 +1545,19 @@ func (c *client) onExternalIPsUpdate(externalIPs []string) {
 	// ExternalIPs which are single addresses need to be advertised from every node for services of type "Cluster"
 	// and from only individual nodes with service present for services of type "Local". Both of these will be handled
 	// within the routeGenerator and should not be exposed as globalRoutes.
-	globalExtIPs := filterNonSingleIPsFromCIDRs(externalIPs)
+
+	var globalExtIPs []string
+	if c.shouldAggregateLoadBalancerServicesLockHeld() {
+		// When service load balancer aggregation is enabled, we advertise the full CIDR ranges globally.
+		globalExtIPs = filterNonSingleIPsFromCIDRs(externalIPs)
+		log.Debug("Service load balancer aggregation enabled - advertising ExternalIP CIDR ranges globally")
+	} else {
+		// When aggregation is disabled, we don't advertise any CIDR ranges globally.
+		// Instead, individual /32 routes will be advertised per service based on their ExternalIPs.
+		globalExtIPs = []string{}
+		log.Debug("Service load balancer aggregation disabled - not advertising ExternalIP CIDR ranges globally")
+	}
+
 	if err := c.updateGlobalRoutes(globalExtIPs, c.ExternalIPRouteIndex); err == nil {
 		c.externalIPs = externalIPs
 		c.externalIPNets = parseIPNets(c.externalIPs)
